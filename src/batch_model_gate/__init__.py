@@ -1,24 +1,32 @@
-"""
-Batch gate that measures FBX, GLB and OBJ models with Blender against a limits file, before they are
-imported into a game engine
-"""
+"""Batch gate that measures FBX, GLB and OBJ models with Blender against a limits file."""
 
-from __future__ import annotations
+from batch_model_gate.batch import check_models, measure_model
+from batch_model_gate.core.rules import Check, evaluate
+from batch_model_gate.errors import (
+    BatchError,
+    LimitsError,
+    MeasurementError,
+    ModelGateError,
+    ReportError,
+)
+from batch_model_gate.limits import Limits, load_limits
+from batch_model_gate.report import ModelResult, build_report, validate_report
+from batch_model_gate.version import __version__
 
-__all__ = ["__version__", "normalize"]
-
-__version__ = "0.1.0"
-
-
-def normalize(value: str) -> str:
-    """Return ``value`` trimmed and lower-cased.
-
-    Placeholder API created by the template: replace it with the utility's real behavior.
-
-    Raises:
-        ValueError: if ``value`` is empty or only whitespace.
-    """
-    cleaned = value.strip()
-    if not cleaned:
-        raise ValueError("value must not be empty")
-    return cleaned.lower()
+__all__ = [
+    "BatchError",
+    "Check",
+    "Limits",
+    "LimitsError",
+    "MeasurementError",
+    "ModelGateError",
+    "ModelResult",
+    "ReportError",
+    "__version__",
+    "build_report",
+    "check_models",
+    "evaluate",
+    "load_limits",
+    "measure_model",
+    "validate_report",
+]

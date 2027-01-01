@@ -1,52 +1,63 @@
 # batch-model-gate
 
-[![PyPI version](https://img.shields.io/pypi/v/trysac-batch-model-gate)](https://pypi.org/project/trysac-batch-model-gate/)
-[![License: MIT](https://img.shields.io/pypi/l/trysac-batch-model-gate)](LICENSE)
-[![CI](https://github.com/Trysac/u805-batch-model-gate/actions/workflows/ci.yml/badge.svg)](https://github.com/Trysac/u805-batch-model-gate/actions/workflows/ci.yml)
+Batch gate that measures FBX, GLB and OBJ models with Blender against a limits file, before they are imported into a game engine.
 
-Batch gate that measures FBX, GLB and OBJ models with Blender against a limits file, before they are imported into a game engine
-
-## Problem
-
-Describe in two or three sentences the concrete problem this utility solves, who hits it, and what
-they do today without it. Replace this paragraph when the first real feature lands.
+AI-generated 3D models often arrive with wrong scale, pivot, orientation or polygon counts. Checking them by hand does not scale. This tool accepts or rejects a whole folder of models and writes a machine-readable report (contract `tool-report.v1`).
 
 ## Install
 
-```sh
-pip install trysac-batch-model-gate
-# or
-uv add trysac-batch-model-gate
+```
+pip install git+https://github.com/Trysac/u805-batch-model-gate
 ```
 
-Requires Python 3.11 or newer. No runtime dependencies.
+Blender must be installed separately; pass its executable with `--blender` or set `BLENDER_EXE`. The console script is not installed; run the tool as `python -m batch_model_gate`.
 
 ## Usage
 
 ```python
-import batch_model_gate
+from pathlib import Path
+from batch_model_gate import check_models, build_report, load_limits
+from batch_model_gate.batch import discover
 
-# normalize() trims surrounding whitespace and lower-cases the text.
-print(batch_model_gate.normalize("  Hello World "))  # -> "hello world"
-
-# Blank input is rejected explicitly instead of returning an empty string.
-try:
-    batch_model_gate.normalize("   ")
-except ValueError as exc:
-    print(f"rejected: {exc}")
+root = Path("models").resolve()
+limits = load_limits("limites.json")
+results = check_models(root, discover(root), limits, "/path/to/blender")
+print(build_report(results, limits.sha256, "2025-01-02T03:04:05Z")["verdict"])
 ```
 
-## Documentation
+Command line:
 
-- [Architecture](docs/ARCHITECTURE.md) and [decisions](docs/decisions/)
-- [Testing](docs/TESTING.md) and [security](docs/SECURITY.md)
-- [Project record](docs/PROJECT.md) and [stack](docs/STACK.md)
-- [Changelog](CHANGELOG.md) and [contributing guide](CONTRIBUTING.md)
+```
+python -m batch_model_gate check models --limits limites.json --out out/ --renders
+```
 
-## How to verify
+The run writes `out/report.json`, `out/results.csv` with the header `file,sha256,part,check,value,limit,result,blender_version,run_at`, and with `--renders` six PNG views per model under `out/renders/`.
 
-Run `make ci` from the repository root. It runs the same gate as the factory and CI, and it must pass before a pull request.
+Exit codes: 0 pass, 1 a model failed a rule, 2 a model could not be measured, 4 tool error.
 
-## License
+## Public API
 
-[MIT](LICENSE) (c) 2026 Miguel Gomez
+- `discover(root)`: model files (`.fbx`, `.glb`, `.gltf`, `.obj`) sorted by relative POSIX path. Raises `BatchError` above 10000 models.
+- `load_limits(path)`: reads and validates a limits file (at most 1 MiB). Returns `Limits` with `data` and `sha256`. Raises `LimitsError`.
+- `measure_model(blender, model, timeout_s, renders_dir=None, weld=0.0001, runner=...)`: runs one Blender process and returns `(measurement, None)` or `(None, reason)`.
+- `check_models(root, files, limits, blender, renders_dir=None, runner=...)`: measures and evaluates every model; one failure never stops the batch. Returns a list of `ModelResult`.
+- `evaluate(measurement, limits, rel)`: applies the rules to one raw measurement and returns `Check` objects. Raises `MeasurementError` for a missing key or wrong type.
+- `build_report(results, config_sha256, date)`, `validate_report(report)`: build and check the `tool-report.v1` object. `validate_report` raises `ReportError`.
+- Errors: `ModelGateError` (base, with a `code`), `BatchError`, `LimitsError`, `MeasurementError`, `ReportError`.
+
+Limits in `limites.json` include `timeout_s`, `max_triangles` (with `default` and per-level values), `scale_reference`, `up_axis`, `max_islands`, `pivot_tolerance_m`, `weld_distance`, `open_edges_allowed`, `models` (per-file `class` or `static`). Unknown keys are rejected.
+
+Rules: `max-triangles`, `scale-reference`, `pivot-outside-base`, `orientation-axis`, `empty-material-slot`, `missing-texture`, `normals-inverted`, `zero-area-faces`, `open-edges`, `loose-vertices`, `parts-joined`, `weight-missing`, `bone-unused`. A failed rule is an `error` finding. Parts named `UCX_*` are excluded from every count and check.
+
+Security model: see [docs/SECURITY.md](docs/SECURITY.md).
+
+## Status
+
+The rules, limits, report and batch logic are covered by tests using dict fixtures and a fake Blender executable generated at test time. The real Blender measurement script is exercised only by a test that runs when `BLENDER_EXE` is set; otherwise it is skipped and the output says so.
+
+## Development
+
+```
+uv sync
+uv run python scripts/check.py
+```
