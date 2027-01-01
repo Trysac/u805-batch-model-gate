@@ -47,13 +47,13 @@ Exit codes: 0 pass, 1 a model failed a rule, 2 a model could not be measured, 4 
 
 Limits in `limites.json` include `timeout_s`, `max_triangles` (with `default` and per-level values), `scale_reference`, `up_axis`, `max_islands`, `pivot_tolerance_m`, `weld_distance`, `open_edges_allowed`, `models` (per-file `class` or `static`). Unknown keys are rejected.
 
-Rules: `max-triangles`, `scale-reference`, `pivot-outside-base`, `orientation-axis`, `empty-material-slot`, `missing-texture`, `normals-inverted`, `zero-area-faces`, `open-edges`, `loose-vertices`, `parts-joined`, `weight-missing`, `bone-unused`. A failed rule is an `error` finding. Parts named `UCX_*` are excluded from every count and check.
+Rules: `max-triangles`, `scale-reference`, `pivot-outside-base`, `orientation-axis`, `empty-material-slot`, `missing-texture`, `normals-inverted`, `zero-area-faces`, `open-edges`, `loose-vertices`, `parts-joined`, `weight-missing`, `bone-unused`. A failed rule is an `error` finding. Collision parts, named `UCX_*`, `UBX_*`, `USP_*`, `UCP_*` or `COL_*`, are excluded from every count and check.
 
 Security model: see [docs/SECURITY.md](docs/SECURITY.md).
 
 ## Status
 
-The rules, limits, report and batch logic are covered by tests using dict fixtures and a fake Blender executable generated at test time. The real Blender measurement script is exercised only by a test that runs when `BLENDER_EXE` is set; otherwise it is skipped and the output says so.
+The rules, limits, report and batch logic are covered by tests using dict fixtures and a fake Blender executable generated at test time. The real Blender measurement was run with Blender 5.2.3 on generated GLB, FBX and OBJ models: the sound ones pass and each of the 13 rules is triggered by one deliberate defect and no other. That test runs only when `BLENDER_EXE` is set; otherwise it is skipped and the output says so.
 
 ## Development
 

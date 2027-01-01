@@ -20,8 +20,12 @@ A rule fails through a finding with severity `error`. The run verdict is `fail` 
 ## Measurement conventions
 
 * Duplicate vertices are welded by distance `weld_distance` (default 0.0001) in a bmesh copy; the file is never modified and its sha256 is compared afterwards.
-* Parts named `UCX_*` are excluded from every count and check.
-* Orientation is the world axis that the root object's local +Z maps to. Inverted normals are detected through a negative signed volume relative to the centre of a mesh.
+* Collision parts, named `UCX_*`, `UBX_*`, `USP_*`, `UCP_*` or `COL_*`, are excluded from every count and check.
+* Orientation is the world axis that the authored up direction ends on after import, with a minus sign when the model is upside down: local +Z for glTF, local +Y for OBJ. An FBX may use either, so an FBX that lies exactly a quarter turn about X can go unnoticed. It is read from the largest part that is not a collision part.
+* Inverted normals are counted per connected surface. Two faces that share an edge in the same direction disagree; on a closed surface the signed volume says which side is out, on an open one the smaller group counts as wrong. An open surface that is wholly reversed is therefore not detected, and an inner shell that faces inwards on purpose is reported.
+* Scale is the one of the part furthest from 1. The factor that only converts the FBX file unit is ignored.
+* A bone also counts the vertices its descendants move. A part parented to a bone needs no weights. Vertices that Blender's glTF exporter parked on `neutral_bone` count as unweighted. The helper mesh that Blender adds to draw glTF bones is never imported.
+* The renders show `LOD0` without collision parts.
 * Output is never written inside the input folder.
 
 ## Determinism

@@ -10,6 +10,10 @@ from pathlib import Path  # pragma: no cover
 from typing import Any  # pragma: no cover
 
 MARKER = "MODEL_GATE_JSON:"  # pragma: no cover
+# Blender's glTF exporter parks the vertices that had no weight on a bone with this name.
+NEUTRAL_BONE = "neutral_bone"  # pragma: no cover
+# Same list as core/rules.py, which this script cannot import; a test compares them.
+COLLISION_PREFIXES = ("UCX_", "UBX_", "USP_", "UCP_", "COL_")  # pragma: no cover
 
 
 def _argv() -> list[str]:  # pragma: no cover
@@ -20,9 +24,15 @@ def _argv() -> list[str]:  # pragma: no cover
 def _import_model(bpy: Any, path: str) -> None:  # pragma: no cover
     suffix = Path(path).suffix.lower()
     if suffix == ".fbx":
-        bpy.ops.import_scene.fbx(filepath=path, global_scale=1.0, axis_forward="-Z", axis_up="Y")
+        bpy.ops.import_scene.fbx(
+            filepath=path,
+            global_scale=1.0,
+            axis_forward="-Z",
+            axis_up="Y",
+            ignore_leaf_bones=True,
+        )
     elif suffix in (".glb", ".gltf"):
-        bpy.ops.import_scene.gltf(filepath=path, import_shading="NORMALS")
+        bpy.ops.import_scene.gltf(filepath=path, import_shading="NORMALS", disable_bone_shape=True)
     elif hasattr(bpy.ops.wm, "obj_import"):
         bpy.ops.wm.obj_import(filepath=path, forward_axis="NEGATIVE_Z", up_axis="Y")
     else:
@@ -43,6 +53,45 @@ def _bbox(obj: Any, vector: Any) -> tuple[list[float], list[float]]:  # pragma: 
     return lo, hi
 
 
+def _inverted_faces(bm: Any) -> int:  # pragma: no cover
+    """Count faces that point the wrong way, one connected surface at a time.
+
+    Neighbours that share an edge in the same direction disagree. Inside a closed surface the
+    signed volume says which side is out; on an open one the smaller group is the wrong one.
+    """
+    side: dict[int, int] = {}
+    total = 0
+    for start in bm.faces:
+        if start.index in side:
+            continue
+        side[start.index] = 1
+        stack, surface, closed = [start], [start], True
+        while stack:
+            face = stack.pop()
+            for edge in face.edges:
+                if len(edge.link_faces) != 2:
+                    closed = False
+                    continue
+                other = next((f for f in edge.link_faces if f is not face), None)
+                if other is None or other.index in side:
+                    continue
+                side[other.index] = side[face.index] * (1 if edge.is_contiguous else -1)
+                stack.append(other)
+                surface.append(other)
+        flipped = sum(1 for f in surface if side[f.index] < 0)
+        if closed:
+            origin = surface[0].verts[0].co.copy()
+            volume = 0.0
+            for face in surface:
+                ring = [v.co - origin for v in face.verts]
+                for i in range(1, len(ring) - 1):
+                    volume += side[face.index] * ring[0].dot(ring[i].cross(ring[i + 1]))
+            total += flipped if volume >= 0 else len(surface) - flipped
+        else:
+            total += min(flipped, len(surface) - flipped)
+    return total
+
+
 def _mesh_stats(bpy: Any, obj: Any, weld: float) -> dict[str, int]:  # pragma: no cover
     import importlib
 
@@ -54,14 +103,13 @@ def _mesh_stats(bpy: Any, obj: Any, weld: float) -> dict[str, int]:  # pragma: n
     bm = bmesh.new()
     bm.from_mesh(obj.data)
     bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=weld)
+    bm.verts.ensure_lookup_table()
     bm.verts.index_update()
+    bm.faces.index_update()
     open_edges = sum(1 for e in bm.edges if len(e.link_faces) == 1)
     loose = sum(1 for v in bm.verts if not v.link_edges)
     zero = sum(1 for f in bm.faces if f.calc_area() < 1e-12)
-    inverted = 0
-    if bm.verts:
-        centre = sum((v.co for v in bm.verts), bm.verts[0].co * 0) / len(bm.verts)
-        inverted = sum(1 for f in bm.faces if f.normal.dot(f.calc_center_median() - centre) < 0)
+    inverted = _inverted_faces(bm)
     seen: set[int] = set()
     islands = 0
     for start in bm.verts:
@@ -105,6 +153,8 @@ def _materials(bpy: Any, obj: Any) -> tuple[int, list[str]]:  # pragma: no cover
 
 
 def _weights(obj: Any) -> tuple[int, dict[str, int]]:  # pragma: no cover
+    if obj.parent is not None and obj.parent_type == "BONE":
+        return 0, {obj.parent_bone: len(obj.data.vertices)}
     names = {g.index: g.name for g in obj.vertex_groups}
     moved: dict[str, int] = {}
     unweighted = 0
@@ -112,12 +162,72 @@ def _weights(obj: Any) -> tuple[int, dict[str, int]]:  # pragma: no cover
         hit = False
         for group in vertex.groups:
             if group.weight > 0:
-                hit = True
                 key = names.get(group.group, "")
+                if key == NEUTRAL_BONE:
+                    continue
+                hit = True
                 moved[key] = moved.get(key, 0) + 1
         if not hit:
             unweighted += 1
     return unweighted, moved
+
+
+def _bones(armatures: list[Any], moves: dict[str, int]) -> list[dict[str, Any]]:  # pragma: no cover
+    """A bone also moves what its descendants move, so a control root is not unused."""
+    return [
+        {
+            "name": bone.name,
+            "vertices_moved": moves.get(bone.name, 0)
+            + sum(moves.get(child.name, 0) for child in bone.children_recursive),
+        }
+        for arm in armatures
+        for bone in arm.data.bones
+        if bone.name != NEUTRAL_BONE
+    ]
+
+
+def _fbx_unit(path: str) -> float:  # pragma: no cover
+    """Scale that Blender gives to an untouched FBX node: the file unit in metres."""
+    import importlib
+
+    if Path(path).suffix.lower() != ".fbx":
+        return 1.0
+    root, _version = importlib.import_module("io_scene_fbx.parse_fbx").parse(path)
+    for section in root.elems:
+        if section.id != b"GlobalSettings":
+            continue
+        for group in section.elems:
+            for prop in group.elems:
+                if prop.props and prop.props[0] == b"UnitScaleFactor":
+                    return float(prop.props[-1]) / 100.0
+    return 0.01
+
+
+def _scale(meshes: list[Any], unit: float) -> list[float]:  # pragma: no cover
+    """Scale of the part furthest from 1, without the one that only converts the file unit."""
+    worst = [1.0, 1.0, 1.0]
+    for obj in meshes:
+        scale = [float(v) for v in obj.matrix_world.to_scale()]
+        if all(abs(v / unit - 1.0) < 1e-4 for v in scale):
+            continue
+        if max(abs(v - 1.0) for v in scale) > max(abs(v - 1.0) for v in worst):
+            worst = scale
+    return worst
+
+
+def _up_axis(obj: Any, suffix: str) -> str:  # pragma: no cover
+    """World axis that the authored up direction ends on.
+
+    glTF data arrives already converted, so up is local +Z. OBJ keeps the file axes, so it is
+    local +Y. An FBX may do either, depending on the program that wrote it.
+    """
+    matrix = obj.matrix_world.to_3x3().normalized()
+    found = []
+    for column in {".obj": (1,), ".fbx": (2, 1)}.get(suffix, (2,)):
+        axis = matrix.col[column]
+        i = max(range(3), key=lambda k: abs(axis[k]))
+        found.append(("" if axis[i] > 0 else "-") + "XYZ"[i])
+    return "Z" if "Z" in found else found[0]
 
 
 def _render(
@@ -129,8 +239,10 @@ def _render(
     scene.render.resolution_y = 512
     scene.render.image_settings.file_format = "PNG"
     centre = (vector(lo) + vector(hi)) / 2.0
-    radius = max(max(h - low for h, low in zip(hi, lo, strict=True)) * 2.5, 1.0)
+    radius = max(max(h - low for h, low in zip(hi, lo, strict=True)) * 2.5, 0.001)
     cam = bpy.data.objects.new("gate_cam", bpy.data.cameras.new("gate_cam"))
+    cam.data.clip_start = radius / 100.0
+    cam.data.clip_end = radius * 10.0
     scene.collection.objects.link(cam)
     scene.camera = cam
     sun = bpy.data.objects.new("gate_sun", bpy.data.lights.new("gate_sun", "SUN"))
@@ -175,6 +287,7 @@ def main() -> None:  # pragma: no cover
     parts: list[dict[str, Any]] = []
     totals: dict[str, int] = {}
     moves: dict[str, int] = {}
+    solid = [o for o in meshes if not o.name.startswith(COLLISION_PREFIXES)] or meshes
     lows: list[list[float]] = []
     highs: list[list[float]] = []
     for obj in meshes:
@@ -184,8 +297,9 @@ def main() -> None:  # pragma: no cover
         for key, count in moved.items():
             moves[key] = moves.get(key, 0) + count
         lo, hi = _bbox(obj, vector)
-        lows.append(lo)
-        highs.append(hi)
+        if obj in solid:
+            lows.append(lo)
+            highs.append(hi)
         level = _level(obj.name)
         totals[level] = totals.get(level, 0) + stats["triangles"]
         parts.append(
@@ -206,25 +320,21 @@ def main() -> None:  # pragma: no cover
         )
     lo_all = [min(v[i] for v in lows) for i in range(3)]
     hi_all = [max(v[i] for v in highs) for i in range(3)]
-    rotation = meshes[0].matrix_world.to_3x3().col[2]
-    up = "XYZ"[max(range(3), key=lambda i: abs(rotation[i]))]
+    largest = max(solid, key=lambda o: len(o.data.polygons))
     armatures = [o for o in scene_objects if o.type == "ARMATURE"]
-    bones = [
-        {"name": b.name, "vertices_moved": moves.get(b.name, 0)}
-        for arm in armatures
-        for b in arm.data.bones
-    ]
     result = {
         "blender_version": ".".join(str(n) for n in bpy.app.version),
         "triangles": totals,
         "size_m": [h - low for h, low in zip(hi_all, lo_all, strict=True)],
-        "scale": list(meshes[0].matrix_world.to_scale()),
-        "orientation": {"up": up},
-        "armature": {"bones": bones} if armatures else None,
+        "scale": _scale(solid, _fbx_unit(args.model)),
+        "orientation": {"up": _up_axis(largest, Path(args.model).suffix.lower())},
+        "armature": {"bones": _bones(armatures, moves)} if armatures else None,
         "parts": parts,
     }
     print(MARKER + json.dumps(result))
     if args.renders:
+        for obj in meshes:
+            obj.hide_render = obj not in solid or _level(obj.name) != "LOD0"
         _render(bpy, vector, args.renders, lo_all, hi_all)
 
 

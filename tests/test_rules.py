@@ -11,7 +11,8 @@ from typing import Any
 import pytest
 from support import DEFECTS, LIMITS, good, make, part
 
-from batch_model_gate.core.rules import Check, evaluate
+from batch_model_gate.blender import measure
+from batch_model_gate.core.rules import COLLISION_PREFIXES, Check, evaluate
 from batch_model_gate.errors import MeasurementError
 
 SRC = Path(__file__).resolve().parents[1] / "src"
@@ -196,3 +197,30 @@ def test_fbx_and_glb_with_same_geometry_agree() -> None:
     assert fbx == glb
     size = [c.value for c in evaluate(m, LIMITS, "a.fbx") if c.rule == "scale-reference"]
     assert "size_m=1.0000 scale_dev=0.0000" in size
+
+
+@pytest.mark.parametrize("up", ["-X", "-Y", "-Z"])
+def test_upside_down_model_fails_orientation(up: str) -> None:
+    m = good()
+    m["orientation"]["up"] = up
+    assert failed(evaluate(m, LIMITS, "model.glb")) == ["orientation-axis"]
+
+
+@pytest.mark.parametrize("up", ["--Z", "-", "", "W", None])
+def test_unknown_axis_is_a_measurement_error(up: object) -> None:
+    m = good()
+    m["orientation"]["up"] = up
+    with pytest.raises(MeasurementError, match="orientation"):
+        evaluate(m, LIMITS, "model.glb")
+
+
+@pytest.mark.parametrize("prefix", COLLISION_PREFIXES)
+def test_collision_parts_are_excluded(prefix: str) -> None:
+    m = good()
+    for item in m["parts"]:
+        item["name"] = item["name"].replace("UCX_", prefix)
+    assert failed(evaluate(m, LIMITS, "model.glb")) == []
+
+
+def test_blender_script_uses_the_same_collision_prefixes() -> None:
+    assert measure.COLLISION_PREFIXES == COLLISION_PREFIXES

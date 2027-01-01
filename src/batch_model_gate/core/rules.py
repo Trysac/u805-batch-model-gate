@@ -10,7 +10,8 @@ from typing import Any
 from batch_model_gate.errors import MeasurementError
 
 AXES = {"X": 0, "Y": 1, "Z": 2}
-COLLISION_PREFIX = "UCX_"
+# Names that Unreal gives to collision shapes, then the common short form.
+COLLISION_PREFIXES = ("UCX_", "UBX_", "USP_", "UCP_", "COL_")
 MAX_PARTS = 10_000
 _COUNT_RULES = (
     ("empty-material-slot", "empty_slots", "empty material slots"),
@@ -86,7 +87,7 @@ def evaluate(
     """Evaluate every rule for one model and return all checks, passed or not.
 
     ``limits`` is the normalised dict of :func:`batch_model_gate.limits.load_limits`.
-    Parts named ``UCX_*`` are excluded from every count and check.
+    Collision parts (see ``COLLISION_PREFIXES``) are excluded from every count and check.
 
     Raises:
         MeasurementError: when the measurement lacks a key or has a wrong type.
@@ -99,8 +100,8 @@ def evaluate(
     model_class = decl.get("class", "default")
     static = bool(decl.get("static", False))
     movable = set(decl.get("movable", ()))
-    collision = [p for p in parts if _name(p).startswith(COLLISION_PREFIX)]
-    real = [p for p in parts if not _name(p).startswith(COLLISION_PREFIX)]
+    collision = [p for p in parts if _name(p).startswith(COLLISION_PREFIXES)]
+    real = [p for p in parts if not _name(p).startswith(COLLISION_PREFIXES)]
     checks = _triangle_checks(tri, collision, limits)
     checks += _model_checks(measurement, limits)
     for part in real:
@@ -120,7 +121,7 @@ def _triangle_checks(tri: Any, collision: list[Any], limits: Mapping[str, Any]) 
             where = f"part {_name(part)[:60]}"
             count -= _levels(_get(part, "triangles", where), where).get(level, 0)
         if count < 0:
-            raise MeasurementError("UCX_ triangles exceed the level total")
+            raise MeasurementError("collision triangles exceed the level total")
         cap = int(caps.get(level, caps["default"]))
         msg = f"{level} has {count} triangles, limit {cap}"
         out.append(_check("max-triangles", f"model/{level[:40]}", count, cap, count <= cap, msg))
@@ -140,8 +141,8 @@ def _model_checks(measurement: Mapping[str, Any], limits: Mapping[str, Any]) -> 
     out = [_check("scale-reference", "model", value, limit, ok, f"size/scale: {value}")]
     orientation = _get(measurement, "orientation", "measurement")
     up = _get(orientation, "up", "orientation")
-    if up not in AXES:
-        raise MeasurementError("orientation.up must be X, Y or Z")
+    if not isinstance(up, str) or up.removeprefix("-") not in AXES:
+        raise MeasurementError("orientation.up must be X, Y or Z, with an optional minus sign")
     declared = limits["up_axis"]
     msg = f"up axis is {up}, declared {declared}"
     out.append(_check("orientation-axis", "model", up, declared, up == declared, msg))

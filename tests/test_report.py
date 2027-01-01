@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import csv
+import hashlib
 import io
 from typing import Any
 
@@ -12,6 +13,7 @@ from batch_model_gate.core.rules import Check, evaluate
 from batch_model_gate.errors import ReportError
 from batch_model_gate.report import (
     CSV_HEADER,
+    SCHEMA_PATH,
     ModelResult,
     build_report,
     csv_text,
@@ -34,7 +36,7 @@ def not_measured(name: str = "c.glb") -> ModelResult:
 
 
 def test_schema_title_and_pass_report() -> None:
-    assert load_schema()["title"] == "c5-tool-report.v1"
+    assert load_schema()["title"] == "tool-report.v1"
     report = build_report([result("a.glb", good())], SHA, DATE)
     validate_report(report)
     assert report["verdict"] == "pass"
@@ -153,3 +155,8 @@ def test_csv_neutralises_formula_injection() -> None:
     assert row["part"] == "'=cmd"
     assert row["value"] == "'+1"
     assert row["limit"] == "0"
+
+
+def test_contract_schema_is_the_original_file() -> None:
+    digest = hashlib.sha256(SCHEMA_PATH.read_bytes()).hexdigest()
+    assert digest == "f02112787ac614e62a795cd60e159a6399c6a4866e74eb1d4458455fc00cd3a2"
