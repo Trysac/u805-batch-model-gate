@@ -45,7 +45,15 @@ Exit codes: 0 pass, 1 a model failed a rule, 2 a model could not be measured, 4 
 - `build_report(results, config_sha256, date)`, `validate_report(report)`: build and check the `tool-report.v1` object. `validate_report` raises `ReportError`.
 - Errors: `ModelGateError` (base, with a `code`), `BatchError`, `LimitsError`, `MeasurementError`, `ReportError`.
 
-Limits in `limites.json` include `timeout_s`, `max_triangles` (with `default` and per-level values), `scale_reference`, `up_axis`, `max_islands`, `pivot_tolerance_m`, `weld_distance`, `open_edges_allowed`, `models` (per-file `class` or `static`). Unknown keys are rejected.
+Limits in `limites.json` include `timeout_s`, `max_triangles` (with `default` and per-level values), `scale_reference`, `up_axis`, `max_islands`, `pivot_tolerance_m`, `weld_distance`, `open_edges_allowed`, `models`. Unknown keys are rejected.
+
+Each entry of `models` is a file path relative to the checked folder and accepts:
+
+- `class`: a name that `open_edges_allowed` can list.
+- `static`: `true` skips the skeleton rules.
+- `movable`: names of parts whose pivot is a hinge, on the edge of the part.
+- `pivot`: `base-centre` (default) or `base-corner`, for modules that snap to a grid.
+- `pivot_tolerance_m`, `max_islands`: replace the general value for that model only, for example a wall made of eleven stones.
 
 Rules: `max-triangles`, `scale-reference`, `pivot-outside-base`, `orientation-axis`, `empty-material-slot`, `missing-texture`, `normals-inverted`, `zero-area-faces`, `open-edges`, `loose-vertices`, `parts-joined`, `weight-missing`, `bone-unused`. A failed rule is an `error` finding. Collision parts, named `UCX_*`, `UBX_*`, `USP_*`, `UCP_*` or `COL_*`, are excluded from every count and check.
 

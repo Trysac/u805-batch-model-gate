@@ -97,7 +97,6 @@ def evaluate(
     if not isinstance(parts, list) or len(parts) > MAX_PARTS:
         raise MeasurementError("parts must be a list of at most 10000 items")
     decl = limits.get("models", {}).get(file_name, {})
-    model_class = decl.get("class", "default")
     static = bool(decl.get("static", False))
     movable = set(decl.get("movable", ()))
     collision = [p for p in parts if _name(p).startswith(COLLISION_PREFIXES)]
@@ -105,7 +104,7 @@ def evaluate(
     checks = _triangle_checks(tri, collision, limits)
     checks += _model_checks(measurement, limits)
     for part in real:
-        checks += _part_checks(part, limits, model_class, _name(part) in movable)
+        checks += _part_checks(part, limits, decl, _name(part) in movable)
     if not static:
         checks += _skeleton_checks(measurement, real)
     return checks
@@ -150,22 +149,26 @@ def _model_checks(measurement: Mapping[str, Any], limits: Mapping[str, Any]) -> 
 
 
 def _pivot_deviation(
-    lo: list[float], hi: list[float], pivot: list[float], up: int, movable: bool
+    lo: list[float], hi: list[float], pivot: list[float], up: int, where: str
 ) -> float:
-    if movable:
+    if where == "hinge":
         outside = max(max(a - p, p - b, 0.0) for a, b, p in zip(lo, hi, pivot, strict=True))
         if outside > 0:
             return outside
         return min(min(p - a, b - p) for a, b, p in zip(lo, hi, pivot, strict=True))
-    dev = 0.0
+    dev = abs(pivot[up] - lo[up])
     for i in range(3):
-        target = lo[i] if i == up else (lo[i] + hi[i]) / 2.0
-        dev = max(dev, abs(pivot[i] - target))
+        if i == up:
+            continue
+        if where == "base corner":
+            dev = max(dev, min(abs(pivot[i] - lo[i]), abs(pivot[i] - hi[i])))
+        else:
+            dev = max(dev, abs(pivot[i] - (lo[i] + hi[i]) / 2.0))
     return dev
 
 
 def _part_checks(
-    part: Any, limits: Mapping[str, Any], model_class: str, movable: bool
+    part: Any, limits: Mapping[str, Any], decl: Mapping[str, Any], movable: bool
 ) -> list[Check]:
     name = _name(part)
     where = f"part {name[:60]}"
@@ -173,9 +176,11 @@ def _part_checks(
     lo = _vec(bbox, "min", where)
     hi = _vec(bbox, "max", where)
     pivot = _vec(part, "pivot", where)
-    tol = limits["pivot_tolerance_m"]
-    dev = round(_pivot_deviation(lo, hi, pivot, AXES[limits["up_axis"]], movable), 6)
-    what = "hinge" if movable else "base centre"
+    tol = decl.get("pivot_tolerance_m", limits["pivot_tolerance_m"])
+    what = "base corner" if decl.get("pivot") == "base-corner" else "base centre"
+    if movable:
+        what = "hinge"
+    dev = round(_pivot_deviation(lo, hi, pivot, AXES[limits["up_axis"]], what), 6)
     out = [
         _check(
             "pivot-outside-base",
@@ -193,12 +198,12 @@ def _part_checks(
     msg = f"{name[:60]} misses textures: {listed}"
     out.append(_check("missing-texture", name, len(textures), 0, not textures, msg))
     for rule, key, label in _COUNT_RULES:
-        if rule == "open-edges" and model_class in limits["open_edges_allowed"]:
+        if rule == "open-edges" and decl.get("class", "default") in limits["open_edges_allowed"]:
             continue
         n = _count(part, key, where)
         out.append(_check(rule, name, n, 0, n == 0, f"{name[:60]} has {n} {label}"))
     islands = _count(part, "islands", where)
-    cap = limits["max_islands"]
+    cap = decl.get("max_islands", limits["max_islands"])
     msg = f"{name[:60]} has {islands} separate pieces joined in one part"
     out.append(_check("parts-joined", name, islands, cap, islands <= cap, msg))
     return out
