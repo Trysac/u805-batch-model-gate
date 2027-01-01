@@ -1,0 +1,16 @@
+# batch-model-gate
+
+> Batch gate that measures FBX, GLB and OBJ models with Blender against a limits file, before they are imported into a game engine Python package `trysac-batch-model-gate`, import name `batch_model_gate`, MIT licensed,
+> Python >= 3.11, no runtime dependencies.
+
+## Docs
+
+- [README](README.md): problem, install, usage example
+- [AGENTS](AGENTS.md): commands, folder map, conventions, limits
+- [Architecture](docs/ARCHITECTURE.md): shape of the package and its public API
+- [Testing](docs/TESTING.md): how to run and extend the tests
+
+## Optional
+
+- [Stack](docs/STACK.md): tools used and discarded
+- [Changelog](CHANGELOG.md): release history
