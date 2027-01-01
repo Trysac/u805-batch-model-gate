@@ -24,6 +24,8 @@ _KNOWN = {
     "open_edges_allowed",
     "models",
 }
+PIVOTS = ("base-centre", "base-corner")
+_MODEL_KEYS = {"class", "static", "movable", "pivot", "pivot_tolerance_m", "max_islands"}
 _SCALE_DEFAULT = {"min_m": 0.01, "max_m": 100.0, "scale_tolerance": 0.001}
 
 
@@ -74,9 +76,9 @@ def _axis(value: Any) -> str:
     return value
 
 
-def _islands(value: Any) -> int:
+def _islands(value: Any, name: str = "max_islands") -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value < 1:
-        raise LimitsError("'max_islands' must be an integer of at least 1")
+        raise LimitsError(f"'{name}' must be an integer of at least 1")
     return value
 
 
@@ -91,17 +93,27 @@ def _models(value: Any) -> dict[str, dict[str, Any]]:
         raise LimitsError("'models' must be an object")
     out: dict[str, dict[str, Any]] = {}
     for name, decl in value.items():
-        if not isinstance(decl, dict) or set(decl) - {"class", "static", "movable"}:
+        if not isinstance(decl, dict) or set(decl) - _MODEL_KEYS:
             raise LimitsError(f"bad declaration for model '{name[:60]}'")
         model_class = decl.get("class", "default")
         static = decl.get("static", False)
         if not isinstance(model_class, str) or not isinstance(static, bool):
             raise LimitsError(f"bad class or static flag for model '{name[:60]}'")
+        pivot = decl.get("pivot", PIVOTS[0])
+        if pivot not in PIVOTS:
+            raise LimitsError(f"'pivot' of model '{name[:60]}' must be one of {', '.join(PIVOTS)}")
         out[name] = {
             "class": model_class,
             "static": static,
             "movable": _str_list(decl.get("movable", []), "movable"),
+            "pivot": pivot,
         }
+        if "pivot_tolerance_m" in decl:
+            out[name]["pivot_tolerance_m"] = _number(
+                decl["pivot_tolerance_m"], "models.pivot_tolerance_m"
+            )
+        if "max_islands" in decl:
+            out[name]["max_islands"] = _islands(decl["max_islands"], "models.max_islands")
     return out
 
 

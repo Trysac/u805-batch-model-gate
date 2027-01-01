@@ -28,6 +28,16 @@ def test_defaults_and_sha() -> None:
     assert lim.sha256 == hashlib.sha256(data).hexdigest()
 
 
+def test_model_declares_its_pivot_and_its_pieces(tmp_path: Path) -> None:
+    path = tmp_path / "limites.json"
+    declared = {"pivot": "base-corner", "pivot_tolerance_m": 0.2, "max_islands": 11}
+    path.write_bytes(raw(models={"wall.glb": declared, "box.glb": {}}))
+    models = load_limits(path).data["models"]
+    assert {k: models["wall.glb"][k] for k in declared} == declared
+    assert models["box.glb"]["pivot"] == "base-centre"
+    assert "max_islands" not in models["box.glb"]
+
+
 def test_full_file_round_trip(tmp_path: Path) -> None:
     path = tmp_path / "limites.json"
     path.write_bytes(
@@ -67,6 +77,11 @@ BAD = [
     raw(models={"a": {"class": 1}}),
     raw(models={"a": {"static": "yes"}}),
     raw(models={"a": {"movable": "x"}}),
+    raw(models={"a": {"pivot": "top"}}),
+    raw(models={"a": {"pivot": ["base-corner"]}}),
+    raw(models={"a": {"pivot_tolerance_m": 0}}),
+    raw(models={"a": {"max_islands": 0}}),
+    raw(models={"a": {"max_islands": None}}),
     json.dumps({"max_triangles": {}}).encode(),
     json.dumps({"max_triangles": {"default": 0}}).encode(),
     json.dumps({"max_triangles": {"default": 1.5}}).encode(),

@@ -167,6 +167,30 @@ def test_movable_part_pivot_is_the_hinge() -> None:
     assert failed(evaluate(_door([0.0, 0.05, 0.0]), LIMITS, "other.glb")) == ["pivot-outside-base"]
 
 
+def _declare(**decl: Any) -> dict[str, Any]:
+    return {**LIMITS, "models": {"wall.glb": {"static": True, **decl}}}
+
+
+def test_declared_corner_pivot_is_measured_from_the_nearest_base_corner() -> None:
+    corner = _declare(pivot="base-corner")
+    for pivot in ([0.0, 0.0, 0.0], [1.0, 0.1, 0.0]):
+        assert failed(evaluate(_door(pivot), corner, "wall.glb")) == []
+        assert failed(evaluate(_door(pivot), LIMITS, "wall.glb")) == ["pivot-outside-base"]
+    for pivot in ([0.5, 0.05, 0.0], [0.0, 0.0, 2.0], [-0.5, 0.0, 0.0]):
+        assert failed(evaluate(_door(pivot), corner, "wall.glb")) == ["pivot-outside-base"]
+
+
+def test_model_overrides_tolerance_and_pieces_only_for_itself() -> None:
+    m = _door([0.52, 0.05, 0.0])
+    m["parts"][0]["islands"] = 4
+    both = ["parts-joined", "pivot-outside-base"]
+    limits = _declare(pivot_tolerance_m=0.03, max_islands=4)
+    assert failed(evaluate(m, limits, "wall.glb")) == []
+    assert sorted(failed(evaluate(m, limits, "other.glb"))) == both
+    limits = _declare(pivot_tolerance_m=0.01, max_islands=3)
+    assert sorted(failed(evaluate(m, limits, "wall.glb"))) == both
+
+
 def _translate(m: dict[str, Any], delta: list[float]) -> dict[str, Any]:
     moved = copy.deepcopy(m)
     for p in moved["parts"]:
