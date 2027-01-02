@@ -17,6 +17,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Add the results of the engine run of 2027-01-01 in `evidence/`, and state the tested level and engine in the README.
 - A model can declare `pivot`, `pivot_tolerance_m` and `max_islands` of its own in the limits file.
 - Exclude `UBX_*`, `USP_*`, `UCP_*` and `COL_*` collision parts as well as `UCX_*`.
 - Add a real-Blender test with sound models and one defect per rule.
