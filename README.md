@@ -1,5 +1,7 @@
 # batch-model-gate
 
+> **Level: L2.** Tested on 2027-01-01 with Blender 5.2.3, on Windows. The models were made with Blender 4.5. CI does not run the engine. Cases, results and limits: [evidence/2027-01-01](evidence/2027-01-01/README.md).
+
 Batch gate that measures FBX, GLB and OBJ models with Blender against a limits file, before they are imported into a game engine.
 
 AI-generated 3D models often arrive with wrong scale, pivot, orientation or polygon counts. Checking them by hand does not scale. This tool accepts or rejects a whole folder of models and writes a machine-readable report (contract `tool-report.v1`).
